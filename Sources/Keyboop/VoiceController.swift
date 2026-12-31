@@ -160,7 +160,12 @@ final class VoiceController {
         // и компилируется под ANE лениво, при первой транскрипции — замер 21.07 на чистом контейнере:
         // запись кончилась в 15:16:14, текст пришёл в 15:16:57 (+43с!). Пользователь видит «первая
         // диктовка думает полминуты», дальше всё быстро. Теперь греем в фоне со старта.
-        if willUseParakeet {
+        if willUseMLX {
+            MLXParakeetEngine.shared.preload(settings.voiceMLXPath)
+            DispatchQueue.main.async { self.scheduleModelRelease() }
+        } else if willUseTinyASR {
+            TinyASREngine.shared.preload()
+        } else if willUseParakeet {
             Task { _ = await ParakeetEngine.shared.loadIfNeeded() }
         } else {
             transcribeQueue.async { [weak self] in
@@ -191,6 +196,22 @@ final class VoiceController {
         settings.voiceEngine == "parakeet" && ParakeetEngine.modelInstalled
     }
 
+    private var willUseTinyASR: Bool {
+        settings.voiceEngine == "tinyasr" && TinyASREngine.modelInstalled
+    }
+
+    private var willUseMLX: Bool {
+        settings.voiceEngine == "mlx" && MLXParakeetEngine.runtime != nil
+            && FileManager.default.fileExists(atPath: settings.voiceMLXPath)
+    }
+
+    /// Движки вне whisper и FluidAudio. nil в ответе — не выбран или отказал.
+    private func transcribeWithExtra(_ samples: [Float], _ lang: String) async -> String? {
+        if willUseTinyASR { return await TinyASREngine.shared.transcribe(samples: samples, language: lang) }
+        if willUseMLX { return await MLXParakeetEngine.shared.transcribe(samples: samples, modelPath: settings.voiceMLXPath) }
+        return nil
+    }
+
     // MARK: - Модель
 
     static var modelsDir: URL {
@@ -199,13 +220,23 @@ final class VoiceController {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }
-    static func modelPath(_ name: String) -> String {
+    /// Куда МЫ кладём скачанное. Только этот путь можно перезаписывать и удалять.
+    static func ownModelPath(_ name: String) -> String {
         modelsDir.appendingPathComponent("ggml-\(name).bin").path
+    }
+    /// Откуда ЧИТАТЬ модель: своя копия, иначе проверенная копия другой программы.
+    /// Имя «ext:/путь» — файл другой программы вне каталога, выбранный пользователем.
+    static func modelPath(_ name: String) -> String {
+        if name.hasPrefix("ext:") { return String(name.dropFirst(4)) }
+        let own = ownModelPath(name)
+        if FileManager.default.fileExists(atPath: own) { return own }
+        return ModelLocator.path(forCatalog: name) ?? own
     }
     var modelInstalled: Bool { FileManager.default.fileExists(atPath: Self.modelPath(settings.voiceModel)) }
     /// Есть ли пригодная модель: Parakeet (если выбран и скачан) ИЛИ whisper-файл (fallback).
     var hasUsableModel: Bool {
         if settings.voiceEngine == "parakeet" && ParakeetEngine.modelInstalled { return true }
+        if willUseTinyASR || willUseMLX { return true }
         return modelInstalled
     }
     /// Зовётся, когда диктовку нажали, а модели нет — UI предложит скачать.
@@ -355,7 +386,9 @@ final class VoiceController {
         // давал 15 секунд, и первая диктовка после холодного паракита была не «медленной», а
         // ГАРАНТИРОВАННО потерянной: текст распознавался и приходил, но его отбрасывали как поздний.
         // Воспроизводится не на старте (там греет preload), а при смене движка в настройках на ходу.
-        let cold = useParakeet ? !ParakeetEngine.shared.ready : (whisper == nil)
+        let useExtra = willUseTinyASR || willUseMLX
+        let cold = willUseTinyASR ? false : (willUseMLX ? !MLXParakeetEngine.shared.loaded
+            : (useParakeet ? !ParakeetEngine.shared.ready : (whisper == nil)))
         let gen = beginTranscription(duration: recorder.duration, coldLoad: cold)
         refreshIndicator()   // НЕ setState(.processing) напрямую: отменённую диктовку считаем молча
 
@@ -419,6 +452,23 @@ final class VoiceController {
                     // Выгрузка после диктовки, если человек её включил. Без настройки это ещё и
                     // заводит таймер простоя для Whisper, если он понадобился как запасной движок:
                     // раньше такой запасной Whisper оставался в памяти насовсем.
+                    self.scheduleModelRelease()
+                }
+            }
+            return
+        }
+        if useExtra {
+            Task { [weak self] in
+                guard let self else { return }
+                var out = await self.transcribeWithExtra(samples, lang)
+                kbLog("voice: \(self.settings.voiceEngine)(\(lang)) → \(out.map { "\($0.count) симв." } ?? "ОТКАЗ")")
+                if out == nil { out = await self.transcribeWithWhisper(samples, lang) }
+                let text = out ?? ""
+                let clip = VoiceClips.save(samples: samples)
+                await MainActor.run {
+                    guard self.endTranscription(gen) else { clip.map { VoiceClips.delete($0.id) }; return }
+                    self.deliver(text, historyOnly: self.historyOnlyGens.remove(gen) != nil, audio: clip?.id, wave: clip?.wave)
+                    self.refreshIndicator()
                     self.scheduleModelRelease()
                 }
             }
@@ -918,13 +968,14 @@ final class VoiceController {
         modelIdleRelease?.cancel(); modelIdleRelease = nil
         if settings.voiceUnloadAfterDictation { releaseModelsNow(); return }
         let minutes = settings.voiceModelIdleMinutes
-        guard minutes > 0, whisper != nil else { return }
+        guard minutes > 0, whisper != nil || MLXParakeetEngine.shared.loaded || willUseMLX else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             guard self.transcribing == 0, !self.isActive, !self.recorder.isRecording else {
                 self.scheduleModelRelease(); return   // занят — отложим ещё на интервал
             }
             self.transcribeQueue.async { [weak self] in
+                MLXParakeetEngine.shared.unload()     // ~2.5 ГБ
                 self?.whisper = nil                   // deinit → whisper_free → ~1.5 ГБ обратно системе
                 kbLog("voice: модель Whisper выгружена после \(minutes) мин простоя — память освобождена")
             }
@@ -964,6 +1015,8 @@ final class VoiceController {
             self.whisper = nil                   // deinit → whisper_free
             kbLog("voice: модель Whisper выгружена после диктовки (настройка)")
         }
+        TinyASREngine.shared.unload()
+        MLXParakeetEngine.shared.unload()
         if !ParakeetEngine.shared.unload() {
             Task { [weak self] in
                 await ParakeetEngine.shared.waitForPendingLoad()
@@ -1000,6 +1053,12 @@ final class VoiceController {
                let t = await ParakeetEngine.shared.transcribe(samples: samples, language: lang) { return t }
             kbLog("импорт: parakeet отказал — пробую whisper")
         }
+        if let t = await transcribeWithExtra(samples, lang) { return t }
+        return await transcribeWithWhisper(samples, lang)
+    }
+
+    /// nil — модели whisper нет или она не загрузилась.
+    private func transcribeWithWhisper(_ samples: [Float], _ lang: String) async -> String? {
         guard await MainActor.run(body: { self.modelInstalled }) else { return nil }
         return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
             transcribeQueue.async { [weak self] in

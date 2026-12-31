@@ -31,8 +31,13 @@ enum L10n {
         }
     }
 
+    private static let keepsOriginalName: Set<String> = ["fork.of", "about.tagline", "about.support", "menu.report", "about.updTg"]
+
     static func t(_ key: String) -> String {
-        strings[key]?[current] ?? strings[key]?[.en] ?? key
+        let text = strings[key]?[current] ?? strings[key]?[.en] ?? key
+        // Форк: название программы во всех строках. Исключения говорят именно про оригинал.
+        if keepsOriginalName.contains(key) || key.hasPrefix("sound.") || text.contains("Keyboop TinyASR") { return text }
+        return text.replacingOccurrences(of: "Keyboop", with: "Keyboop TinyASR")
     }
 
     /// Локализация единиц размера модели: каталог хранит EN («142 MB», «1.5 GB»),
@@ -534,6 +539,25 @@ enum L10n {
                              .en: "The best at punctuation and phrasing. 1.6 GB on disk and about the same in memory (measured: 1885 MB against 285 MB with no model), recognition takes 1 to 4 seconds longer. Take it if text quality matters more than speed and memory.\n\n%@"],
         "voice.pkHelp":     [.ru: "Быстрая модель, считающая на нейродвижке Apple, а не на процессоре: поэтому она почти не греет мак и отвечает быстрее whisper. 465 МБ на диске и в памяти. Знает 25 языков, но есть честная оговорка: задать ей язык распознавания нельзя, это ограничение самой модели. Выбор языка у неё работает как фильтр письменности.\n\nТребует Apple Silicon: на процессорах Intel нейродвижка нет, и там её просто не существует.\n\n%@",
                              .en: "A fast model that runs on Apple’s neural engine rather than the CPU, so it barely heats the Mac and answers quicker than whisper. 465 MB on disk and in memory. It knows 25 languages, with one honest caveat: you cannot tell it which language to expect, that is a limit of the model itself. The language picker acts as a script filter.\n\nRequires Apple Silicon: Intel chips have no neural engine, so it does not exist there.\n\n%@"],
+        "model.ext.note":   [.ru: "файл другой программы", .en: "file from another app"],
+        "model.ext.help":   [.ru: "Модель скачана другой программой. Keyboop читает её на месте и не проверял содержимое.", .en: "Downloaded by another app. Keyboop reads it in place and has not verified its contents."],
+        "model.ext.find":   [.ru: "Найти модели на этом Mac", .en: "Find models on this Mac"],
+        "model.ext.using":  [.ru: "из %@", .en: "from %@"],
+        "model.tiny.note":  [.ru: "очень лёгкая: русский, английский, украинский", .en: "very light: Russian, English, Ukrainian"],
+        "model.tiny.help":  [.ru: "TinyASR от Telegram. Около 40 МБ на диске и 100 МБ памяти, работает на процессоре. Только русский, английский и украинский. Словарь диктовки как подсказку не использует.", .en: "TinyASR by Telegram. About 40 MB on disk and 100 MB of memory, runs on the CPU. Russian, English and Ukrainian only. Does not use the dictation dictionary as a hint."],
+        "model.ext.searching": [.ru: "Ищу по всему Mac…", .en: "Searching this Mac…"],
+        "model.mlx.need": [.ru: "нужна программа parakeet-mlx", .en: "requires parakeet-mlx"],
+        "model.mlx.help": [.ru: "Parakeet в формате MLX. Keyboop запускает установленный у вас parakeet-mlx без доступа к сети. Занимает около 2,5 ГБ памяти, пока загружен.", .en: "Parakeet in MLX format. Keyboop runs your installed parakeet-mlx offline. Uses about 2.5 GB of memory while loaded."],
+        "model.no.title": [.ru: "Найдены, но запустить их здесь нечем:", .en: "Found, but cannot be run here:"],
+        "model.no.argmaxParakeet": [.ru: "закрытый формат Argmax, лицензия запрещает использование", .en: "proprietary Argmax format, its license forbids use"],
+        "model.no.whisperKit": [.ru: "формат WhisperKit", .en: "WhisperKit format"],
+        "model.no.whisperPython": [.ru: "Whisper для Python", .en: "Whisper for Python"],
+        "model.no.nemo": [.ru: "формат NVIDIA NeMo", .en: "NVIDIA NeMo format"],
+        "model.no.gigaam": [.ru: "GigaAM, нужен PyTorch", .en: "GigaAM, needs PyTorch"],
+        "model.no.fasterWhisper": [.ru: "формат faster-whisper", .en: "faster-whisper format"],
+        "model.no.onnx": [.ru: "формат ONNX", .en: "ONNX format"],
+        "fork.of":        [.ru: "форк Keyboop %@", .en: "fork of Keyboop %@"],
+        "fork.short":     [.ru: "форк", .en: "fork"],
         "model.base.note":  [.ru: "быстрая, базовая точность", .en: "fast, basic accuracy"],
         "model.small.note": [.ru: "баланс качества и скорости", .en: "balance of quality and speed"],
         "model.medium.note":[.ru: "выше точность, медленнее", .en: "higher accuracy, slower"],
@@ -636,13 +660,12 @@ enum L10n {
         // в двух случаях: модель и обновления», а страница приватности перечисляет ЧЕТЫРЕ повода. Не
         // хватало ровно того, где наружу уходит содержимое: отправки отзыва вместе с хвостом лога.
         // Обещание, сказанное двумя разными числами в двух местах, перестаёт быть обещанием.
-        "priv.body2":     [.ru: "В сеть Keyboop выходит по четырём поводам, и три из них начинаешь ты: скачать языковую модель, открыть сайт или телеграм из меню, отправить отзыв (уходит ровно то, что видно в окне отправки). Четвёртый — проверка обновлений: она шлёт только твой IP и номер версии, как любой заход на сайт. Ни буквы из набранного или надиктованного. Всё выключается в Настройках → Обновления.",
-                           .en: "Keyboop goes online for four reasons, and you start three of them: downloading a voice model, opening the site or Telegram from the menu, sending feedback (only what you see in the send window goes out). The fourth is the update check: it sends your IP and version number, the same as visiting any website. Not a letter of what you typed or dictated. All of it can be turned off in Settings → Updates."],
+        "priv.body2": [.ru: "В сеть форк выходит только по твоему действию: скачать модель распознавания (Hugging Face) или открыть ссылку из меню и настроек. Проверки обновлений и отправки отзывов в нём нет.", .en: "The fork goes online only when you act: downloading a speech model (Hugging Face) or opening a link from the menu or settings. It has no update check and no feedback sending."],
         "priv.guard":     [.ru: "Вместе с Keyboop всю его сессию работает второй спящий процесс с тем же именем. Это общий сторож системных состояний: он возвращает действие клавиши 🌐 и выключает датчик жеста, если основная программа завершится аварийно. Пока функции не используются, он ничего не включает и просто ждёт. В сеть не ходит, ввод и движения не записывает, вашего в нём нет ничего.",
                            .en: "A second sleeping process with the same name runs for the whole Keyboop session. It guards system state: it restores the 🌐 key action and turns off the gesture sensor if the main app exits abnormally. When those features are unused it enables nothing and simply waits. It never goes online and records neither input nor motion."],
         "priv.guardNoSlap":[.ru: "Вместе с Keyboop всю его сессию работает второй спящий процесс с тем же именем. Это сторож системного состояния: он возвращает действие клавиши 🌐, если основная программа завершится аварийно. Пока функция не используется, он ничего не меняет и просто ждёт. В сеть не ходит, ввод не записывает, вашего в нём нет ничего.",
                            .en: "A second sleeping process with the same name runs for the whole Keyboop session. It guards system state by restoring the 🌐 key action if the main app exits abnormally. While that feature is unused it changes nothing and simply waits. It never goes online or records input."],
-        "priv.update":    [.ru: "Обновления — на keyboop.com", .en: "Updates — at keyboop.com"],
+        "priv.update": [.ru: "Это форк без автообновлений", .en: "This fork has no auto-updates"],
         "priv.foot":      [.ru: "Спокойно. Всё остаётся на твоём Mac.", .en: "Calm. It all stays on your Mac."],
         "gen.title":      [.ru: "Общие", .en: "General"],
         "gen.sub":        [.ru: "Язык интерфейса, автозапуск и доступ к системе.",
@@ -778,9 +801,8 @@ enum L10n {
                            .en: "Needed for voice typing. Requested automatically on first launch; if the prompt didn't show or access was revoked — request it here."],
         "about.title":    [.ru: "О программе", .en: "About"],
         // Тоже упоминаем обе фичи: раньше «О программе» обещала только раскладку (см. wel.tagline).
-        "about.tagline":  [.ru: "Keyboop — бесплатно и с открытым кодом. Сделано, чтобы раскладка больше не отвлекала, а печатать можно было голосом.",
-                           .en: "Keyboop — free & open source. Made so the layout never trips you up, and so you can type with your voice."],
-        "about.support":  [.ru: "Поддержать проект  ₽", .en: "Support the project  ₽"],
+        "about.tagline": [.ru: "Keyboop TinyASR — неофициальный форк программы Keyboop (автор оригинала — Ivan Smetanin, лицензия MIT). Добавлены TinyASR и поиск голосовых моделей на этом Mac.", .en: "Keyboop TinyASR is an unofficial fork of Keyboop (original by Ivan Smetanin, MIT license). Adds TinyASR and finds speech models already on this Mac."],
+        "about.support": [.ru: "Поддержать автора Keyboop  ₽", .en: "Support the Keyboop author  ₽"],
         "about.version":  [.ru: "Версия", .en: "Version"],
         "about.license":  [.ru: "Лицензия", .en: "License"],
         "about.rescued":  [.ru: "Расколдовано кракозябр", .en: "Gibberish un-garbled"],
@@ -790,14 +812,12 @@ enum L10n {
         "about.fbBody":   [.ru: "Поймал баг, бесит мелочь или придумал фичу — напиши. Я правда читаю: Keyboop растёт на ваших отзывах, а не на фокус-группах.",
                            .en: "Caught a bug, annoyed by some detail, or dreamed up a feature — write. I actually read these: Keyboop grows on your feedback, not focus groups."],
         "about.fbBtn":    [.ru: "Написать разработчику", .en: "Email the developer"],
-        "about.logHint":  [.ru: "Форма сама приложит хвост лога (галочка «диагностика») — так баг ловится быстрее. Хочешь посмотреть глазами — кнопка рядом откроет полный лог в «Консоли»: он локальный, без текста ввода, речи и перевода.",
-                           .en: "The form attaches the log tail itself (the “diagnostics” checkbox) — it makes bugs far easier to catch. Want to see it with your own eyes — the button next door opens the full log in Console: it's local, with no typed text, speech or translation."],
+        "about.logHint": [.ru: "Лог локальный, без текста распознавания. Ошибки форка — в Issues на GitHub.", .en: "The log is local and holds no recognized text. Report fork bugs in GitHub Issues."],
         "about.whatsNew": [.ru: "Что нового", .en: "What’s new"],
         "about.welcome":  [.ru: "Знакомство", .en: "Welcome tour"],
-        "about.updTitle": [.ru: "Узнавать о новых функциях", .en: "Hear about new features"],
-        "about.updBody":  [.ru: "Keyboop сам находит новые версии и предлагает обновиться (настраивается в «Общие → Обновления»). А что нового появляется и зачем — рассказываем в телеграм-канале. Без спама.",
-                           .en: "Keyboop finds new versions on its own and offers to update (configurable in General → Updates). What's new and why — we tell in the Telegram channel. No spam."],
-        "about.updTg":    [.ru: "Телеграм-канал @keyboop", .en: "Telegram channel @keyboop"],
+        "about.updTitle": [.ru: "Об этом форке", .en: "About this fork"],
+        "about.updBody": [.ru: "Это форк: автообновления отключены. Новости оригинальной программы Keyboop — в телеграм-канале её автора.", .en: "This is a fork: auto-updates are off. News about the original Keyboop is in its author's Telegram channel."],
+        "about.updTg": [.ru: "Телеграм-канал оригинала @keyboop", .en: "Original project's Telegram @keyboop"],
         "about.foot":     [.ru: "Из семьи boop.", .en: "From the boop family."],
         "about.credits":  [.ru: "Распознавание речи: Whisper (OpenAI) · Parakeet (NVIDIA, CC-BY-4.0) через FluidAudio (Apache-2.0).",
                            .en: "Speech recognition: Whisper (OpenAI) · Parakeet (NVIDIA, CC-BY-4.0) via FluidAudio (Apache-2.0)."],
@@ -1085,8 +1105,7 @@ enum L10n {
         "voice.retForever":[.ru: "Без удаления", .en: "Forever"],
         "sound.keyboop":  [.ru: "Keyboop", .en: "Keyboop"],
         "voice.log":      [.ru: "Системный лог", .en: "System log"],
-        "voice.logHint":  [.ru: "Если диктовка вдруг не сработала — открой лог (локальный, без текста распознавания) и пришли его на hi@keyboop.com.",
-                           .en: "If dictation ever misfires — open the log (local, without recognized text) and send it to hi@keyboop.com."],
+        "voice.logHint": [.ru: "Если диктовка вдруг не сработала — открой лог (локальный, без текста распознавания) и приложи его к Issue на GitHub.", .en: "If dictation ever misfires — open the log (local, without recognized text) and attach it to a GitHub issue."],
         "voice.securePwd": [.ru: "Сюда печатать не буду. Текст сохранён в истории.",
                             .en: "Password field — won't type here. Your text is saved to history."],
         "voice.deadBundle": [.ru: "Файлы Keyboop изменились на диске — перезапусти приложение, и микрофон вернётся.",
@@ -1212,8 +1231,7 @@ enum L10n {
         "upd.problemReport": [.ru: "Сообщить", .en: "Report"],
         "upd.foot":       [.ru: "Проверка шлёт только твой IP и номер версии — как любой заход на сайт. Ничего из набранного.",
                            .en: "The check sends only your IP and version number — like any website visit. Nothing you type."],
-        "upd.onboard":    [.ru: "Keyboop сам находит новые версии и спрашивает, ставить ли, — одной кнопкой. Что-то не так — напиши, починим.",
-                           .en: "Keyboop finds new versions and asks to install with one tap. If something's off, write to us and we'll fix it."],
+        "upd.onboard": [.ru: "Это форк Keyboop: автообновления отключены, новые версии ставятся вручную.", .en: "This is a Keyboop fork: auto-updates are off, new versions are installed manually."],
         "voice.history":  [.ru: "Хранить историю", .en: "Keep history"],
         "voice.historySub":[.ru: "Зашифровано, остаётся на этом Mac", .en: "Encrypted, stays on this Mac"],
         // Захват буфера обмена в ту же историю (задача 228). Выключен по умолчанию. Тумблер живёт
@@ -1333,7 +1351,7 @@ enum L10n {
         "hist.lock.set.p2":     [.ru: "Ещё раз", .en: "Once more"],
         "hist.lock.set.short":  [.ru: "Хотя бы 4 символа.", .en: "At least 4 characters."],
         "hist.lock.set.mismatch":[.ru: "Пароли не совпали.", .en: "The passwords don't match."],
-        "menu.report":    [.ru: "Сообщить о проблеме…", .en: "Report a problem…"],
+        "menu.report": [.ru: "Сообщить автору оригинального Keyboop…", .en: "Report to the original Keyboop author…"],
         "fb.title":       [.ru: "Написать разработчику", .en: "Write to the developer"],
         "fb.placeholder": [.ru: "Что сломалось, что бесит, чего не хватает…", .en: "What broke, what annoys you, what's missing…"],
         "fb.contact":     [.ru: "Телеграм или почта — необязательно",

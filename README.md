@@ -1,3 +1,61 @@
+# Keyboop TinyASR (бета)
+
+**Неофициальный форк [Keyboop](https://github.com/iffuno/keyboop)** — переключателя раскладки и
+локального голосового набора для macOS. Автор оригинала — Ivan Smetanin, лицензия MIT. Форк не
+связан с автором оригинала и им не поддерживается. Ошибки форка пишите в Issues этого репозитория.
+
+## Что добавлено
+
+- Движок [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (русский, английский, украинский).
+- Поиск уже скачанных моделей других программ: Whisper `ggml`, Parakeet CoreML и MLX. MLX работает
+  через установленный `parakeet-mlx`. Чужие файлы только читаются.
+- Настройки открываются сразу полными; значок в строке меню по умолчанию выключен.
+- Отключены автообновления и отправка отзывов на сервер автора; модели качаются с Hugging Face.
+
+Проверено: компиляция, сборка установщика, поиск моделей и распознавание TinyASR / Parakeet MLX на
+синтезированной речи. Диктовка с микрофона и окно настроек в этой версии вручную не проверялись.
+
+## Сборка из исходников
+
+Только Apple Silicon, macOS 14+. Нужны Xcode Command Line Tools, CMake и Rust.
+
+```bash
+mkdir -p vendor && cd vendor
+
+git clone https://github.com/ggml-org/whisper.cpp
+cmake -S whisper.cpp -B whisper.cpp/build-macos14 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF \
+  -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+cmake --build whisper.cpp/build-macos14 -j
+
+git clone https://github.com/dkaraush/tinyasr
+git -C tinyasr checkout c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+(cd tinyasr && cargo build --release --features c-api)
+
+# С более новыми версиями FluidAudio код не компилируется.
+git clone --branch v0.15.4 https://github.com/FluidInference/FluidAudio
+(cd FluidAudio && swift build -c release --target FluidAudio)
+B="$PWD/FluidAudio/.build/arm64-apple-macosx/release"
+P=fluidaudio-prebuilt
+mkdir -p $P/include && cp -R "$B/Modules" $P/
+for m in FastClusterWrapper MachTaskSelfWrapper; do
+  mkdir -p $P/include/$m && cp FluidAudio/Sources/$m/include/* $P/include/$m/
+done
+find "$B" -name '*.o' | xargs libtool -static -o $P/libFluidAudio.a
+
+# Sparkle.framework из релиза https://github.com/sparkle-project/Sparkle/releases
+mkdir -p sparkle   # распакуйте так, чтобы был путь vendor/sparkle/Sparkle.framework
+cd ..
+
+bash build-installer.sh   # → "dist/Keyboop TinyASR.pkg"
+```
+
+Подпись локальная (ad-hoc): на другом Mac Gatekeeper такой пакет заблокирует.
+
+---
+
+Ниже — README оригинального Keyboop. Ссылки на скачивание в нём ведут на **оригинальную** программу.
+
 # Keyboop
 
 > **wrong layout? keyboop.**

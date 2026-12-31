@@ -6,3 +6,7 @@
 #include "whisper.h"
 
 #endif
+#if defined(__arm64__)
+#include "tinyasr.h"
+#include "tinylid.h"
+#endif

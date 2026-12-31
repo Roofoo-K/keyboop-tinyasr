@@ -15,7 +15,17 @@ final class ParakeetEngine {
     private(set) var ready = false
 
     /// Папка с моделью v3 (кэш FluidAudio: .mlmodelc-бандлы + parakeet_vocab.json).
-    static var modelDir: URL { AsrModels.defaultCacheDirectory(for: .v3) }
+    static var ownModelDir: URL { AsrModels.defaultCacheDirectory(for: .v3) }
+    /// Откуда читать: своя копия, иначе найденная у другой программы. FluidAudio ждёт папку с тем же
+    /// именем, что у своей. Грузим строго офлайн — в этом режиме он ничего не удаляет.
+    static var modelDir: URL {
+        let own = ownModelDir
+        if AsrModels.modelsExist(at: own) { return own }
+        let other = ModelLocator.found.lazy.filter { $0.kind == .parakeetCoreML }
+            .map { URL(fileURLWithPath: $0.path, isDirectory: true) }
+            .first { $0.lastPathComponent == own.lastPathComponent && AsrModels.modelsExist(at: $0) }
+        return other ?? own
+    }
     /// Модель уже скачана?
     static var modelInstalled: Bool { AsrModels.modelsExist(at: modelDir) }
 
@@ -156,7 +166,7 @@ final class ParakeetEngine {
     /// репорты + тест Nemotron 23.07). Не вышло — фолбэк на штатный загрузчик FluidAudio (HF).
     /// `progress` — доля 0…1.
     func download(progress: @escaping (Double) -> Void) async -> Bool {
-        if await downloadFromMirror(progress: progress) { return true }
+        // Форк: зеркалом автора оригинала не пользуемся, качаем штатным загрузчиком с Hugging Face.
         do {
             DownloadUtils.enforceOffline = false
             let models = try await AsrModels.downloadAndLoad(version: .v3, progressHandler: { p in
@@ -182,7 +192,7 @@ final class ParakeetEngine {
     /// .mlmodelc + vocab). Любой сбой (сеть/распаковка/структура) → false, вызывающий уйдёт на HF.
     private func downloadFromMirror(progress: @escaping (Double) -> Void) async -> Bool {
         guard let url = URL(string: "https://keyboop.com/models/parakeet/parakeet-v3.tar.gz") else { return false }
-        let dir = Self.modelDir
+        let dir = Self.ownModelDir   // пишем и удаляем только своё
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("parakeet-v3-\(UUID().uuidString).tar.gz")
         guard await TarballDownloader.download(url, to: tmp, progress: progress) else { return false }
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -286,7 +296,7 @@ final class ParakeetEngine {
         manager = nil
         ready = false
         decoderLayers = 0
-        let dir = Self.modelDir
+        let dir = Self.ownModelDir   // пишем и удаляем только своё
         DispatchQueue.global(qos: .userInitiated).async {
             var ok = true
             if FileManager.default.fileExists(atPath: dir.path) {

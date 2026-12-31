@@ -30,7 +30,7 @@ fi
 # Куда собирать. По умолчанию в рабочую папку, но агент собирает в /tmp: пока автор работает в
 # своей копии по обычному пути, пересборка туда же означала бы гасить приложение у него под руками,
 # а перенос копии в другое место ломает выданные доступы (TCC привязан к пути и подписи).
-APP="${KEYBOOP_BUILD_APP:-Keyboop.app}"
+APP="${KEYBOOP_BUILD_APP:-Keyboop TinyASR.app}"
 
 # Local admin tools share the exact process classifier. Source releases may omit Tools/, so keep a
 # minimal equivalent fallback here: v3 wins over the legacy flag it also carries.
@@ -162,6 +162,11 @@ if [ -n "$DUPES" ]; then
   exit 1
 fi
 
+if [ ! -f vendor/tinyasr/target/release/libtinyasr.a ]; then
+  echo "⚠️  TinyASR не собран: cd vendor/tinyasr && cargo build --release --features c-api"
+  exit 1
+fi
+
 echo "▸ swiftc compile…"
 # Close the bounded-wait race: a GUI may have launched while the old helper was finishing. Perform
 # one final exact-path check immediately before replacing any bundle contents.
@@ -199,7 +204,8 @@ swiftc -O Sources/Keyboop/*.swift \
   -swift-version 5 -target arm64-apple-macos14.0 \
   -import-objc-header Sources/Keyboop/whisper-bridging.h \
   -I "$WHISPER/include" -I "$WHISPER/ggml/include" \
-  -I "$FA/Modules" -I "$FA/include/FastClusterWrapper" -I "$FA/include/MachTaskSelfWrapper" \
+  -I "$FA/Modules" -I "$FA/include/FastClusterWrapper" -I "$FA/include/MachTaskSelfWrapper" -I "$FA/include/CNemoTextProcessing" \
+  -I vendor/tinyasr/include -L vendor/tinyasr/target/release -ltinyasr \
   -L "$WHISPER_BUILD/src" -L "$WHISPER_BUILD/ggml/src" \
   -L "$WHISPER_BUILD/ggml/src/ggml-metal" -L "$WHISPER_BUILD/ggml/src/ggml-blas" \
   -L "$FA" -lFluidAudio \
@@ -365,19 +371,21 @@ PLIST
 BUILD_STAMP="$(date '+%Y-%m-%d %H:%M')"
 sed -i '' "s/__BUILD_STAMP__/$BUILD_STAMP/" "$APP/Contents/Info.plist"
 
-# M4 (фикс инцидента 14.06): dev-сборкам — ОТДЕЛЬНЫЙ bundle id и имя, чтобы они физически НЕ могли
-# перехватить TCC/Accessibility у боевой ru.keyboop.app (две сборки с одним id, но разной подписью →
-# конфликт designated requirement → TCC-запись инвалидируется, доступ слетает). Меняем PlistBuddy'ем
-# ПОСЛЕ heredoc (он single-quoted, переменные не раскрывает) и ДО codesign (иначе порвём seal подписи).
-# Заодно у dev снимаем SUFeedURL — пусть dev-сборка вообще не ходит за боевым appcast.
-if [ "${KEYBOOP_RELEASE:-}" != "1" ]; then
-  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ru.keyboop.app.dev" "$APP/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleName Keyboop Dev" "$APP/Contents/Info.plist" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Keyboop Dev" "$APP/Contents/Info.plist" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Delete :SUFeedURL" "$APP/Contents/Info.plist" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Delete :MDItemKeywords" "$APP/Contents/Info.plist" 2>/dev/null || true
-  echo "  dev: bundle id → ru.keyboop.app.dev (TCC изолирован от боевой), SUFeedURL + Spotlight-ключи сняты"
-fi
+# Keyboop TinyASR: свой bundle id и имя (не пересекается с правами оригинального Keyboop), без
+# SUFeedURL — обновление оригинала заменило бы это приложение и убрало добавленные функции.
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ru.keyboop.tinyasr" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleName Keyboop TinyASR" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Keyboop TinyASR" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.4.10-tinyasr.1.0" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion 0.4.10.1" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :NSHumanReadableCopyright Keyboop TinyASR — неофициальный форк Keyboop (Ivan Smetanin, MIT)" "$APP/Contents/Info.plist"
+for k in NSMicrophoneUsageDescription NSAudioCaptureUsageDescription; do
+  v="$(/usr/libexec/PlistBuddy -c "Print :$k" "$APP/Contents/Info.plist")"
+  /usr/libexec/PlistBuddy -c "Set :$k ${v/Keyboop/Keyboop TinyASR}" "$APP/Contents/Info.plist"
+done
+cp LICENSE THIRD_PARTY.md "$APP/Contents/Resources/"
+for k in SUFeedURL MDItemKeywords; do /usr/libexec/PlistBuddy -c "Delete :$k" "$APP/Contents/Info.plist"; done
+/usr/libexec/PlistBuddy -c "Set :SUEnableAutomaticChecks false" "$APP/Contents/Info.plist"
 
 # Подпись. Два режима:
 #   • DEV (по умолчанию) — self-signed "Keyboop Dev", без timestamp/hardened runtime; entitlements

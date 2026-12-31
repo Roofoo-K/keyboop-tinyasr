@@ -596,7 +596,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         // Имя версии подставляет Changelog.versionWithName — тот же помощник, что у низа списка
         // настроек и у «О программе», чтобы формат не разъехался. В релизе шапка читается как
         // «Keyboop 0.3.2 · Pika», в dev как «Keyboop 0.3.2-dev · Pika».
-        var headerTitle = "Keyboop " + Changelog.versionWithName(ver + (isDev ? "-dev" : ""))
+        var headerTitle = "Keyboop TinyASR " + Changelog.versionWithName(ver + (isDev ? "-dev" : ""))
         // В dev-сборке показываем ВРЕМЯ СБОРКИ прямо в шапке меню (просьба автора 24.07): за вечер
         // мы оба дважды путались, какую именно сборку тестируем. Дата не нужна — за день их много,
         // различает время. В релизе не показываем: пользователю штамп ни о чём не говорит.
@@ -793,19 +793,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         // У «Настройки» macOS 26 рисует системную шестерёнку, и в её группе резервируется колонка под
         // иконку → безиконочный сосед уезжал вправо. Здесь между ними разделитель, то есть это другая
         // группа, и оба пункта тут безиконочные — сдвинуть их нечему.
-        let upd = NSMenuItem(title: L10n.t("menu.checkUpdates"), action: #selector(checkUpdatesItem), keyEquivalent: "u")
-        upd.keyEquivalentModifierMask = []
-        upd.target = self
-        upd.image = icon("arrow.down.circle")
-        menu.addItem(upd)
-        addLayoutTwins(of: upd, keyCode: 32)   // u
-
-        let report = NSMenuItem(title: L10n.t("menu.report"), action: #selector(reportProblem), keyEquivalent: "r")
-        report.keyEquivalentModifierMask = []
-        report.target = self
-        report.image = icon("exclamationmark.bubble")
-        menu.addItem(report)
-        addLayoutTwins(of: report, keyCode: 15)   // r
 
         menu.addItem(.separator())   // «Выйти» снова один за разделителем, чтобы не нажать случайно
 

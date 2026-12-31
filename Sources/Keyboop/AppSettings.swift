@@ -493,6 +493,8 @@ final class AppSettings {
     }
     /// Имя модели whisper (файл ggml-<model>.bin в ~/Library/Application Support/Keyboop/models).
     /// small — баланс качества RU/пунктуации и скорости (research: ≥ small для стабильной пунктуации).
+    /// Папка выбранной MLX-модели Parakeet (voiceEngine == "mlx").
+    var voiceMLXPath: String { get { d.string(forKey: "voiceMLXPath") ?? "" } set { d.set(newValue, forKey: "voiceMLXPath") } }
     var voiceModel: String { get { d.string(forKey: "voiceModel") ?? "small" } set { d.set(newValue, forKey: "voiceModel") } }
     /// UID выбранного микрофона ("" = системный по умолчанию).
     var voiceMicUID: String { get { d.string(forKey: "voiceMicUID") ?? "" } set { d.set(newValue, forKey: "voiceMicUID") } }
@@ -758,7 +760,8 @@ final class AppSettings {
             // ⚠️ Дефолт сменён на «Логотип» (аудит умолчаний, автор 11.08): в строке меню нас узнают
             // по своему знаку, а системный глиф клавиатуры там ничей. Тех, кто выбирал значок сам,
             // это не трогает — у них в defaults лежит своя строка и до сюда не доходит.
-            default: return "brand"
+            // Форк: по умолчанию без значка, в строке меню остаётся только язык.
+            default: return "hidden"
             }
         }
         set { d.set(newValue, forKey: "menuBarStyle") }

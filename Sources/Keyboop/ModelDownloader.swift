@@ -72,7 +72,7 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate {
         targetName = name
         onProgress = progress
         onDone = done
-        start(name, mirror: true)   // сначала зеркало; при неудаче — HF (см. фолбэк в делегатах)
+        start(name, mirror: false)  // форк: сразу HF, сервер автора оригинала не нагружаем
     }
 
     /// Запустить загрузку с зеркала (mirror=true) или с HuggingFace (mirror=false).
@@ -105,7 +105,7 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate {
     /// removeItem уводим в ФОН (единообразно с Parakeet: файл крупный, main-поток не морозим —
     /// см. deleteModel в ParakeetEngine, репорт 03.07.2026). completion — обратно на main.
     func delete(_ name: String, completion: @escaping (Bool) -> Void) {
-        let path = VoiceController.modelPath(name)
+        let path = VoiceController.ownModelPath(name)   // чужие файлы не удаляем
         DispatchQueue.global(qos: .userInitiated).async {
             var ok = true
             if FileManager.default.fileExists(atPath: path) {
@@ -133,7 +133,7 @@ final class ModelDownloader: NSObject, URLSessionDownloadDelegate {
             failOrFallback("хеш не сошёлся")   // битый файл на зеркале → добираем с HF
             return
         }
-        let dest = URL(fileURLWithPath: VoiceController.modelPath(name))
+        let dest = URL(fileURLWithPath: VoiceController.ownModelPath(name))
         try? FileManager.default.removeItem(at: dest)
         let ok = (try? FileManager.default.moveItem(at: location, to: dest)) != nil
         // Успех тоже логируем (раньше писались только ошибки) — чтобы в отчётах юзеров был полный

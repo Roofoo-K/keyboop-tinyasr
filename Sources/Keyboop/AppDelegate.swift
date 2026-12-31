@@ -246,7 +246,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         VoiceController.shared.onNeedModel = { [weak self] in
             DispatchQueue.main.async { self?.promptModelDownload() }
         }
-        VoiceController.shared.preload()   // прогрев модели в фоне → первое нажатие диктовки без задержки
+        // Модели других программ — до прогрева: выбранная может лежать у них. Без контейнеров и Spotlight.
+        ModelLocator.scan(deep: false) { _ in VoiceController.shared.preload() }
         VoiceHistory.migrateKeyIfNeeded()  // ключ истории: старый .histkey → Keychain (security-аудит M1, 01.07)
         ClipboardWatcher.shared.apply()    // история буфера (задача 228): живёт только при явном тумблере
         CallRecorder.recoverUnfinishedSessions()   // запись звонка, оборванная крэшем или выключением (230)
@@ -302,8 +303,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Простой режим настроек — тоже дефолт для НОВЫХ и только для них. Существующему
             // пользователю его включить нельзя: настройки, которые он уже нашёл и настроил, не
             // должны однажды пропасть с экрана (правило простого режима: прячем, но не сбрасываем).
-            AppSettings.shared.simpleMode = true
-            kbLog("first run: launchAtLogin=\(AppSettings.shared.launchAtLogin), voice=toggle, simpleMode=on")
+            AppSettings.shared.simpleMode = false
+            kbLog("first run: launchAtLogin=\(AppSettings.shared.launchAtLogin), voice=toggle, simpleMode=off")
         }
 
         // ⚠️ МИГРАЦИЯ 29.07: снимаем мгновенное переключение с Shift, если оно там уже стоит.
@@ -393,7 +394,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // не стартуем (без сетевых проверок).
         UpdaterController.shared.onUpdateReady = { [weak self] v in self?.notifyUpdateReady(v) }
         let env = ProcessInfo.processInfo.environment
-        if (Bundle.main.bundleIdentifier ?? "").hasSuffix(".dev"), env["KEYBOOP_UPDATER"] != "1" {
+        if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil {
+            // Своя сборка без канала обновлений: апдейт оригинального Keyboop затёр бы наши функции.
+            kbLog("updater: канала обновлений нет — автопроверка выключена")
+        } else if (Bundle.main.bundleIdentifier ?? "").hasSuffix(".dev"), env["KEYBOOP_UPDATER"] != "1" {
             // Dev-сборка НЕ проверяет прод-апкаст: Sparkle иначе может «обновить» dev-бандл
             // прод-DMG — подмена под ногами + диалог с паролем посреди работы (23.07.2026).
             // Прод-поведение Sparkle тестируем на прод-бандле из /Applications.
@@ -1067,7 +1071,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// промптом. Локально, без сети (принцип №2). Если запрещено — тихо (слово и так в «Выученных»).
     /// «Выучил слово» — НАШ баннер (не системное уведомление), сам скрывается через 4с.
     private func notifyLearned(_ word: String) {
-        AppBanner.shared.show(title: "Keyboop", body: String(format: L10n.t("learn.toast"), word), autoDismiss: 5)
+        AppBanner.shared.show(title: "Keyboop TinyASR", body: String(format: L10n.t("learn.toast"), word), autoDismiss: 5)
     }
 
     /// Откат авто-конверсии → баннер вверху справа с вопросом. «Добавить» → слово в исключения;

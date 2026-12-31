@@ -95,3 +95,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND...
 
 AppKit, Carbon (Text Input Services), CoreGraphics, IOKit, AVFoundation, Speech,
 Translation и прочие — часть macOS, отдельной атрибуции не требуют.
+
+## TinyASR — распознавание речи (Telegram)
+
+Рантайм <https://github.com/dkaraush/tinyasr>, модели <https://huggingface.co/TelegramMessenger/TinyASR>,
+лицензия Apache-2.0. Silero VAD — MIT. Обучающие данные — YODAS v3 (CC BY 3.0).
+Рантайм собирается в `vendor/tinyasr` (`cargo build --release --features c-api`), модель скачивается по кнопке.

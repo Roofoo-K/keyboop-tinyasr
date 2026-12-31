@@ -53,7 +53,12 @@ enum Changelog {
     /// шапка меню, низ левого списка настроек, «О программе». Через один помощник, чтобы разделитель и
     /// порядок не разъехались по трём файлам. Имени для десятка нет — вернётся просто номер.
     static func versionWithName(_ version: String) -> String {
-        codename(for: version).map { "\(version) · \($0)" } ?? version
+        // Форк: «0.4.10-tinyasr.1.0» → «1.0 · форк Keyboop 0.4.10».
+        let fork = version.components(separatedBy: "-tinyasr.")
+        if fork.count == 2 {
+            return "\(fork[1]) · " + String(format: L10n.t("fork.of"), fork[0])
+        }
+        return codename(for: version).map { "\(version) · \($0)" } ?? version
     }
 
     static let releases: [Release] = [

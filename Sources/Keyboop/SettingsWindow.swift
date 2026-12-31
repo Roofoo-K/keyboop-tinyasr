@@ -75,7 +75,8 @@ enum SettingsSection: Int, CaseIterable {
     /// разделов, из списка приходилось выбрасывать разделы, где после фильтра оставались одни
     /// заголовки. Теперь простой режим это ОТДЕЛЬНЫЙ корневой экран без бокового меню, а сайдбар
     /// существует только в подробном, где показывается всё.
-    static var sidebarCases: [SettingsSection] { allCases.filter { $0 != .ambiguous } }
+    // «Обновления» скрыты: у форка нет своего канала обновлений.
+    static var sidebarCases: [SettingsSection] { allCases.filter { $0 != .ambiguous && $0 != .updates } }
     var l10nKey: String {
         switch self {
         case .switching: return "sec.switching"
@@ -219,7 +220,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.isRestorable = false
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.title = "Keyboop"
+        window.title = "Keyboop TinyASR"
         // Нижняя граница по высоте задана БОКОВЫМ МЕНЮ, а не содержимым (оно прокручивается):
         // разделы стоят сверху вниз, а «Поддержать проект» и версия прибиты к низу — в коротком
         // окне они наезжают друг на друга. Считано по пикселям: последний из девяти разделов
@@ -454,10 +455,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         // клавиши и диагональ, и на 22 pt диагональ занимала три пикселя. Меньше 32 брать нельзя.
         NSLayoutConstraint.activate([icon.widthAnchor.constraint(equalToConstant: DS.brandIconSize),
                                      icon.heightAnchor.constraint(equalToConstant: DS.brandIconSize)])
-        let name = NSTextField(labelWithString: "Keyboop")
+        let name = NSTextField(labelWithString: "Keyboop TinyASR")
         name.font = .systemFont(ofSize: 15, weight: .semibold)
         let v = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.1"
-        let ver = NSTextField(labelWithString: v + (Changelog.codename(for: v).map { " · \($0)" } ?? ""))
+        let ver = NSTextField(labelWithString: L10n.t("fork.short") + " " + (v.components(separatedBy: "-tinyasr.").last ?? v))
         ver.font = .systemFont(ofSize: 11)
         ver.textColor = .tertiaryLabelColor
         brandVer = ver
@@ -696,6 +697,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func show(section: SettingsSection? = nil) {
+        // Настройки всегда открываются полными; «Основное» остаётся переключателем на время показа.
+        if !simpleHook, showingSimple || proVisit {
+            proVisit = false
+            AppSettings.shared.simpleMode = false
+            applyMode(animate: false)
+        }
         // Явный раздел означает Pro: в простом экране разделов нет вовсе, и открыть их можно только
         // выйдя из него. Иначе диплинк вида «--settings=voice» открывал бы пустое окно.
         // ⚠️ ПО СОСТОЯНИЮ, А НЕ ПО НАСТРОЙКЕ — четвёртый пойманный экземпляр одной болезни
@@ -895,7 +902,7 @@ final class SidebarVC: NSViewController {
     private var rows: [SidebarRow] = []
     private let pill = NSView()
     private let brandIcon = NSImageView()
-    private let brand = NSTextField(labelWithString: "Keyboop")
+    private let brand = NSTextField(labelWithString: "Keyboop TinyASR")
     private let tag = NSTextField(labelWithString: L10n.t("tagline"))
     /// ПЕРЕКЛЮЧАТЕЛЬ РЕЖИМА, внизу меню (переделан 11.08.2026 по замечанию автора).
     ///
@@ -1515,7 +1522,7 @@ final class DetailVC: NSViewController {
     /// Дешёвая сигнатура файлов моделей на диске (имя+размер+mtime). Меняется ровно тогда, когда
     /// модель скачали/удалили/подменили — включая удаление ИЗВНЕ через Finder.
     private func modelsSignature() -> String {
-        let dir = (VoiceController.modelPath("") as NSString).deletingLastPathComponent
+        let dir = VoiceController.modelsDir.path
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: dir) else { return "" }
         return names.sorted().map { n -> String in
@@ -3295,8 +3302,6 @@ final class DetailVC: NSViewController {
     /// О программе — версия, лицензия, обновления.
     private func buildAbout() -> NSView {
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0.1"
-        let fb = NSButton(title: L10n.t("about.fbBtn"), target: self, action: #selector(openFeedback))
-        fb.bezelStyle = .rounded; fb.controlSize = .regular
         // Лог относится ко ВСЕМУ приложению (не только к диктовке) — живёт рядом с «Написать разработчику».
         let logBtn = NSButton(title: L10n.t("voice.log"), target: self, action: #selector(openLog))
         logBtn.bezelStyle = .rounded; logBtn.controlSize = .regular
@@ -3322,10 +3327,7 @@ final class DetailVC: NSViewController {
             sectionTitle(L10n.t("about.nuanceTitle")),
             sub(L10n.t("about.nuance")),
             group(10),
-            sectionTitle(L10n.t("about.fbTitle")),
-            sub(L10n.t("about.fbBody")),
-            group(4),
-            card([ buttonRow([fb, logBtn]) ]),
+            card([ buttonRow([logBtn]) ]),
             group(2),
             hint(L10n.t("about.logHint")),
             group(10),
@@ -3487,14 +3489,17 @@ final class DetailVC: NSViewController {
         // (репорт 25.07). Сверху две, которыми стоит пользоваться, прочие — под спойлером.
         // Индексы берём от ПОЛНОГО каталога: по ним работают кнопки строк (tag → unifiedCatalog).
         let indexed = Array(unifiedCatalog.enumerated())
-        let recommended = indexed.filter { Self.recommendedModelIds.contains($0.element.id) }
-        let others = indexed.filter { !Self.recommendedModelIds.contains($0.element.id) }
+        let top: (UnifiedModel) -> Bool = { Self.recommendedModelIds.contains($0.id) || $0.id.hasPrefix("mlx:") || $0.id.hasPrefix("ext:") }
+        let recommended = indexed.filter { top($0.element) }
+        let others = indexed.filter { !top($0.element) }
         // Спойлер раскрыт сам, если «спрятанная» модель активна или уже скачана — иначе человек
         // не нашёл бы то, чем прямо сейчас пользуется.
         if voiceOthersExpanded == nil {
             voiceOthersExpanded = others.contains { isActiveModel($0.element) || $0.element.isInstalled() }
         }
         let modelCard = card(recommended.map { unifiedModelRow($0.element, index: $0.offset) })
+        let findModels = NSButton(title: L10n.t("model.ext.find"), target: self, action: #selector(findExternalModels(_:)))
+        findModels.bezelStyle = .rounded; findModels.controlSize = .regular
 
         let histClear = NSButton(title: L10n.t("voice.histClear"), target: self, action: #selector(clearVoiceHistory))
         histClear.bezelStyle = .rounded; histClear.controlSize = .regular
@@ -3628,6 +3633,16 @@ final class DetailVC: NSViewController {
                                                action: #selector(toggleVoiceOthers)),
                                       box])
         }
+        views.append(contentsOf: [group(4), buttonRow([findModels])])
+        let unusable = ModelLocator.found.filter { !$0.kind.usable }
+        if !unusable.isEmpty {
+            let lines = unusable.map {
+                "• \(ModelLocator.displayName($0.path)) (\(ModelLocator.sourceName($0.path)), "
+                    + "\(ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file))) — "
+                    + L10n.t("model.no.\($0.kind.rawValue)")
+            }
+            views.append(hint(L10n.t("model.no.title") + "\n" + lines.joined(separator: "\n")))
+        }
         views.append(contentsOf: [
             group(6),
             hint(L10n.t("voice.modelsNote")),
@@ -3695,7 +3710,7 @@ final class DetailVC: NSViewController {
 
     private var unifiedCatalog: [UnifiedModel] = []
     /// Что показываем сразу: Neural-Engine-модель и самая сильная whisper. Остальные — под спойлером.
-    private static let recommendedModelIds: Set<String> = ["parakeet", "large-v3-turbo"]
+    private static let recommendedModelIds: Set<String> = ["parakeet", "large-v3-turbo", "tinyasr"]
     /// nil — ещё не решали (решим по факту: активна/скачана ли «спрятанная» модель).
     private var voiceOthersExpanded: Bool?
     private var downloadingModelId: String?      // какая модель качается сейчас (одна за раз)
@@ -3727,7 +3742,12 @@ final class DetailVC: NSViewController {
             return body.contains("%@") ? String(format: body, L10n.t("model.memNote")) : body
         }
         func isInstalled() -> Bool {
-            engine == "parakeet" ? ParakeetEngine.modelInstalled : ModelDownloader.shared.isInstalled(id)
+            switch engine {
+            case "parakeet": return ParakeetEngine.modelInstalled
+            case "tinyasr": return TinyASREngine.modelInstalled
+            case "mlx": return MLXParakeetEngine.runtime != nil && FileManager.default.fileExists(atPath: String(id.dropFirst(4)))
+            default: return ModelDownloader.shared.isInstalled(id)
+            }
         }
     }
 
@@ -3739,9 +3759,22 @@ final class DetailVC: NSViewController {
                                  display: L10n.t("voice.pkName"), size: L10n.size("~465 MB"),
                                  note: L10n.t("voice.pkDesc"), helpKey: "voice.pkHelp"))
         #endif
+        if TinyASREngine.supported {
+            list.append(UnifiedModel(engine: "tinyasr", id: "tinyasr", display: "TinyASR",
+                                     size: L10n.size("~40 MB"), note: L10n.t("model.tiny.note"), helpKey: "model.tiny.help"))
+        }
         list += ModelDownloader.catalog.map {
             UnifiedModel(engine: "whisper", id: $0.name, display: Self.whisperDisplayName($0.name),
                          size: L10n.size($0.size), note: L10n.t($0.note), helpKey: $0.help)
+        }
+        // Файлы других программ вне каталога (квантованные, large-v3 и т.п.).
+        list += ModelLocator.found.filter { ($0.kind == .whisper && $0.catalogName == nil) || $0.kind == .parakeetMLX }.map {
+            let mlx = $0.kind == .parakeetMLX
+            return UnifiedModel(engine: mlx ? "mlx" : "whisper", id: (mlx ? "mlx:" : "ext:") + $0.path,
+                                display: "\(ModelLocator.displayName($0.path))\(mlx ? " MLX" : "") (\(ModelLocator.sourceName($0.path)))",
+                                size: ByteCountFormatter.string(fromByteCount: $0.size, countStyle: .file),
+                                note: L10n.t(mlx ? "model.mlx.need" : "model.ext.note"),
+                                helpKey: mlx ? "model.mlx.help" : "model.ext.help")
         }
         return list
     }
@@ -3841,6 +3874,15 @@ final class DetailVC: NSViewController {
         outputBox?.setVisible(on, in: contentStack)
     }
 
+    @objc private func findExternalModels(_ s: NSButton) {
+        s.isEnabled = false
+        s.title = L10n.t("model.ext.searching")
+        ModelLocator.scan(deep: true) { [weak self] _ in
+            self?.voiceOthersExpanded = true
+            self?.reshow()
+        }
+    }
+
     private weak var othersBox: CollapsibleRow?
     @objc private func toggleVoiceOthers() {
         let on = !(voiceOthersExpanded ?? false)
@@ -3850,15 +3892,18 @@ final class DetailVC: NSViewController {
 
     /// Активна ли модель (движок + конкретная whisper-модель).
     private func isActiveModel(_ m: UnifiedModel) -> Bool {
-        m.engine == "parakeet"
-            ? settings.voiceEngine == "parakeet"
-            : (settings.voiceEngine == "whisper" && settings.voiceModel == m.id)
+        switch m.engine {
+        case "whisper": return settings.voiceEngine == "whisper" && settings.voiceModel == m.id
+        case "mlx": return settings.voiceEngine == "mlx" && "mlx:" + settings.voiceMLXPath == m.id
+        default: return settings.voiceEngine == m.engine
+        }
     }
 
     /// Сделать модель активной: движок выводится из неё (whisper-модель ещё и запоминается).
     private func activateModel(_ m: UnifiedModel) {
-        if m.engine == "parakeet" {
-            settings.voiceEngine = "parakeet"
+        if m.engine == "mlx" { settings.voiceMLXPath = String(m.id.dropFirst(4)) }
+        if m.engine != "whisper" {
+            settings.voiceEngine = m.engine
         } else {
             settings.voiceEngine = "whisper"
             settings.voiceModel = m.id
@@ -3888,7 +3933,21 @@ final class DetailVC: NSViewController {
         name.setContentCompressionResistancePriority(.required, for: .horizontal)
         name.setContentHuggingPriority(.required, for: .horizontal)
 
-        let metaText = "\(m.size)  ·  " + (installed ? (activeNow ? L10n.t("voice.active") : L10n.t("voice.installed")) : m.note)
+        // Модель лежит у другой программы — говорим у какой и не предлагаем удалить.
+        var foreignPath: String?
+        if m.engine == "mlx" { foreignPath = String(m.id.dropFirst(4)) }
+        if m.engine == "whisper", installed,
+           !FileManager.default.fileExists(atPath: VoiceController.ownModelPath(m.id)) {
+            foreignPath = VoiceController.modelPath(m.id)
+        }
+        #if arch(arm64) && !KEYBOOP_NO_PARAKEET
+        if m.engine == "parakeet", installed, ParakeetEngine.modelDir != ParakeetEngine.ownModelDir {
+            foreignPath = ParakeetEngine.modelDir.path
+        }
+        #endif
+        let foreign = foreignPath != nil
+        let from = foreignPath.map { "  ·  " + String(format: L10n.t("model.ext.using"), ModelLocator.sourceName($0)) } ?? ""
+        let metaText = "\(m.size)  ·  " + (installed ? (activeNow ? L10n.t("voice.active") : L10n.t("voice.installed")) + from : m.note)
         let status = NSTextField(labelWithString: metaText)
         status.font = .systemFont(ofSize: 11)
         status.textColor = activeNow ? DS.coral.withAlphaComponent(0.85) : .secondaryLabelColor
@@ -3900,14 +3959,14 @@ final class DetailVC: NSViewController {
         nameCol.alignment = .leading; nameCol.spacing = 1
 
         var right: [NSView] = []
-        if !installed {
+        if !installed && m.engine != "mlx" {
             let dl = NSButton(title: L10n.t("voice.download"), target: self, action: #selector(downloadModelAction(_:)))
             dl.bezelStyle = .rounded; dl.controlSize = .regular; dl.tag = index
             dl.setContentCompressionResistancePriority(.required, for: .horizontal)
             if downloadingModelId == m.id { dl.isEnabled = false; dl.title = "\(Int(downloadProgress * 100))%" }
             voiceModelButton[m.id] = dl
             right = [dl]
-        } else {
+        } else if installed {
             if !activeNow {
                 let use = NSButton(title: L10n.t("voice.use"), target: self, action: #selector(activateModelAction(_:)))
                 use.bezelStyle = .rounded; use.controlSize = .regular; use.tag = index
@@ -3922,7 +3981,7 @@ final class DetailVC: NSViewController {
             del.toolTip = L10n.t("voice.delete")
             del.setContentCompressionResistancePriority(.required, for: .horizontal)
             del.setContentHuggingPriority(.required, for: .horizontal)
-            right.append(del)
+            if !foreign { right.append(del) }
         }
 
         let spacer = NSView(); spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
@@ -3967,7 +4026,7 @@ final class DetailVC: NSViewController {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 90),
                             styleMask: [.titled, .closable, .nonactivatingPanel],
                             backing: .buffered, defer: false)
-        panel.title = "Keyboop"
+        panel.title = "Keyboop TinyASR"
         panel.isReleasedWhenClosed = false
         panel.level = .floating   // иначе уезжает за окно настроек и человек её теряет из виду
         let lbl = NSTextField(labelWithString: L10n.t("voice.hkTestPrompt"))
@@ -4970,6 +5029,13 @@ final class DetailVC: NSViewController {
         }
         if m.engine == "whisper" {
             ModelDownloader.shared.download(m.id, progress: onProgress, done: onDone)
+        } else if m.engine == "tinyasr" {
+            Task {
+                let ok = await TinyASREngine.shared.download(progress: { p in
+                    DispatchQueue.main.async { onProgress(p) }
+                })
+                await MainActor.run { onDone(ok) }
+            }
         } else {
             Task {
                 let ok = await ParakeetEngine.shared.download(progress: { p in
@@ -5010,6 +5076,7 @@ final class DetailVC: NSViewController {
             }
         }
         if m.engine == "whisper" { ModelDownloader.shared.delete(m.id, completion: finish) }
+        else if m.engine == "tinyasr" { TinyASREngine.shared.delete(completion: finish) }
         else { ParakeetEngine.shared.deleteModel(completion: finish) }
     }
 }
