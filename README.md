@@ -4,6 +4,11 @@
 локального голосового набора для macOS. Автор оригинала — Ivan Smetanin, лицензия MIT. Форк не
 связан с автором оригинала и им не поддерживается. Ошибки форка пишите в Issues этого репозитория.
 
+## Скачать
+
+Установщик — в [Releases](https://github.com/Roofoo-K/keyboop-tinyasr/releases). **Он не подписан
+Apple**: как разрешить именно его, не отключая защиту macOS, написано в описании релиза.
+
 ## Что добавлено
 
 - Движок [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (русский, английский, украинский).
@@ -24,7 +29,7 @@ mkdir -p vendor && cd vendor
 
 git clone https://github.com/ggml-org/whisper.cpp
 cmake -S whisper.cpp -B whisper.cpp/build-macos14 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
-  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF \
+  -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF \
   -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
 cmake --build whisper.cpp/build-macos14 -j
 
